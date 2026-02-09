@@ -5,10 +5,163 @@
 // Try Prisma Accelerate: https://pris.ly/cli/accelerate-init
 
 generator client {
-  provider = "prisma-client"
-  output   = "../src/generated/prisma"
+  provider = "prisma-client-js"
 }
 
 datasource db {
   provider = "postgresql"
+}
+
+enum OrderStatus {
+  CREATED
+  PAID
+  FULFILLED
+  SHIPPED
+  DELIVERED
+  CANCELLED
+  REFUNDED
+}
+
+model Product {
+  id          String  @id @default(cuid())
+  slug        String  @unique
+  name        String
+  description String?
+  brand       String?
+  category    String?
+  isActive    Boolean @default(true)
+
+  // Base price in MXN cents (avoid floats). Variants can override if needed.
+  priceCents Int
+  currency   String @default("MXN")
+
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  variants Variant[]
+  images   Image[] // product-level images (optional)
+}
+
+model Variant {
+  id        String  @id @default(cuid())
+  productId String
+  product   Product @relation(fields: [productId], references: [id], onDelete: Cascade)
+
+  sku   String @unique
+  size  Int // shoe size (e.g., 26, 27)
+  color String // e.g., "Negro", "Blanco"
+  stock Int    @default(0)
+
+  // Optional override price per variant (MXN cents)
+  priceCents Int?
+  isActive   Boolean @default(true)
+
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  images     Image[]
+  orderItems OrderItem[]
+  cartItems  CartItem[]
+
+  @@unique([productId, size, color])
+  @@index([productId])
+}
+
+model Image {
+  id        String  @id @default(cuid())
+  url       String
+  publicId  String? // Cloudinary public_id (optional but useful)
+  alt       String?
+  sortOrder Int     @default(0)
+
+  productId String?
+  product   Product? @relation(fields: [productId], references: [id], onDelete: Cascade)
+
+  variantId String?
+  variant   Variant? @relation(fields: [variantId], references: [id], onDelete: Cascade)
+
+  createdAt DateTime @default(now())
+
+  @@index([productId])
+  @@index([variantId])
+}
+
+model Cart {
+  id        String @id @default(cuid())
+  // For MVP, cart can be anonymous via cookie id or attached to a user later
+  sessionId String @unique
+
+  items     CartItem[]
+  createdAt DateTime   @default(now())
+  updatedAt DateTime   @updatedAt
+}
+
+model CartItem {
+  id        String @id @default(cuid())
+  cartId    String
+  variantId String
+  quantity  Int    @default(1)
+
+  cart    Cart    @relation(fields: [cartId], references: [id], onDelete: Cascade)
+  variant Variant @relation(fields: [variantId], references: [id])
+
+  @@unique([cartId, variantId]) // opcional: evita duplicar el mismo variant en un carrito
+  @@index([cartId])
+  @@index([variantId])
+}
+
+model Order {
+  id     String      @id @default(cuid())
+  status OrderStatus @default(CREATED)
+
+  // Guest checkout for MVP
+  customerEmail String
+  customerName  String?
+
+  shippingName    String?
+  shippingPhone   String?
+  shippingAddress String // simple MVP string; can normalize later
+  shippingCity    String?
+  shippingState   String?
+  shippingZip     String?
+
+  // Money in MXN cents
+  currency      String @default("MXN")
+  subtotalCents Int
+  shippingCents Int    @default(0) // flat rate
+  totalCents    Int
+
+  // Payment references (Stripe/MercadoPago later)
+  paymentProvider String?
+  paymentRef      String?
+
+  items     OrderItem[]
+  createdAt DateTime    @default(now())
+  updatedAt DateTime    @updatedAt
+
+  @@index([status])
+  @@index([customerEmail])
+}
+
+model OrderItem {
+  id      String @id @default(cuid())
+  orderId String
+  order   Order  @relation(fields: [orderId], references: [id], onDelete: Cascade)
+
+  variantId String
+  variant   Variant @relation(fields: [variantId], references: [id])
+
+  // snapshot at purchase time (important)
+  productName String
+  sku         String
+  size        Int
+  color       String
+
+  unitPriceCents Int
+  quantity       Int
+
+  createdAt DateTime @default(now())
+
+  @@index([orderId])
+  @@index([variantId])
 }
